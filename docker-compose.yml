@@ -1,0 +1,96 @@
+services:
+  # 1. Open WebUI (Frontend Chat Interface)
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: always
+    ports:
+      - "3000:8080"
+    volumes:
+      - open-webui_data:/app/backend/data
+    environment:
+      - OPENAI_API_BASE_URL=http://hermes-agent:8642/v1
+      - OPENAI_API_KEY=sk_live_IlHiHoS6IwE28qJjKfCbjw2kLs7ObWHd
+    depends_on:
+      - hermes-agent
+
+  # 2. Hermes WebUI (Dedicated Agent Management Dashboard)
+  hermes-webui:
+    image: ghcr.io/nesquena/hermes-webui:latest
+    container_name: hermes-webui
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    volumes:
+      # Shares the exact same state volume as the Hermes Agent
+      - hermes_data:/home/hermeswebui/.hermes
+      # Shares the project directory with the agent
+      - hermes_workspace:/workspace
+    environment:
+      - HERMES_WEBUI_HOST=0.0.0.0
+      - HERMES_WEBUI_PORT=8787
+      # Default state directory expected by the image
+      - HERMES_WEBUI_STATE_DIR=/home/hermeswebui/.hermes/webui-mvp
+      - HERMES_WEBUI_PASSWORD=call-defy-afford
+      # Critical: Matches UID/GID to avoid permission conflicts with the agent's shared volume
+      - WANTED_UID=1000
+      - WANTED_GID=1000
+    depends_on:
+      - hermes-agent
+
+  # 3. Hermes Agent (Agentic Middle Layer)
+  hermes-agent:
+    image: nousresearch/hermes-agent:latest
+    container_name: hermes-agent
+    restart: unless-stopped
+    ports:
+      - "8642:8642"
+    volumes:
+      - hermes_data:/opt/data
+      - hermes_workspace:/workspace
+    environment:
+      - API_SERVER_ENABLED=true
+      - API_SERVER_KEY=sk_live_IlHiHoS6IwE28qJjKfCbjw2kLs7ObWHd
+      
+      # Routes Hermes' backend LLM requests into the Manifest router
+      - OPENAI_BASE_URL=http://manifest:3001/v1
+      # You will generate this API key inside the Manifest dashboard
+      - OPENAI_API_KEY=mnfst_VnjajkuFYVu63MFQZs08QKqQ1L9AcDNBlZboRZQ1vWI
+    command: gateway run
+    depends_on:
+      - manifest
+
+  # 4. PostgreSQL (Required by Manifest)
+  manifest-db:
+    image: postgres:16
+    container_name: manifest-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: manifest
+      POSTGRES_PASSWORD: C8iD9zcFxccV65VooFdv7PtS # Change this
+      POSTGRES_DB: manifest
+    volumes:
+      - manifest_db_data:/var/lib/postgresql/data
+
+  # 5. Manifest Router (Backend Gateway for Multiple Models)
+  manifest:
+    image: manifestdotbuild/manifest:latest
+    container_name: manifest-router
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - BIND_ADDRESS=0.0.0.0
+      - BETTER_AUTH_SECRET=generate_a_random_hex_string_here
+      - DATABASE_URL=postgresql://manifest:C8iD9zcFxccV65VooFdv7PtS@manifest-db:5432/manifest
+      - BETTER_AUTH_URL=http://localhost:3001
+    depends_on:
+      - manifest-db
+
+volumes:
+  open-webui_data:
+  hermes_data:
+  hermes_workspace:
+  manifest_db_data:
